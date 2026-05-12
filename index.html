@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ChainPoll — Decentralized Polling</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+<style>
+/* ═══════════════════════════════════════════
+   RESET & BASE
+═══════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #0a0a0f;
+  --surface:   #111118;
+  --card:      #16161f;
+  --border:    #2a2a3a;
+  --accent:    #4f6ef7;
+  --accent2:   #a78bfa;
+  --green:     #22d3a0;
+  --red:       #f87171;
+  --yellow:    #fbbf24;
+  --text:      #e8e8f0;
+  --muted:     #6b6b8a;
+  --font-head: 'Syne', sans-serif;
+  --font-mono: 'Space Mono', monospace;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-head);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ═══════════════════════════════════════════
+   GRID NOISE BACKGROUND
+═══════════════════════════════════════════ */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(79,110,247,.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(79,110,247,.04) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ═══════════════════════════════════════════
+   NAV
+═══════════════════════════════════════════ */
+nav {
+  position: sticky; top: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 2rem;
+  height: 64px;
+  background: rgba(10,10,15,.85);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-logo {
+  font-size: 1.25rem; font-weight: 800; letter-spacing: -.02em;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.nav-logo span { color: var(--green); -webkit-text-fill-color: var(--green); }
+
+.nav-right { display: flex; align-items: center; gap: 1rem; }
+
+#walletBtn {
+  display: flex; align-items: center; gap: .5rem;
+  padding: .45rem 1.1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--font-mono); font-size: .72rem;
+  cursor: pointer; transition: all .2s;
+}
+#walletBtn:hover { border-color: var(--accent); color: var(--accent); }
+#walletBtn .dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--muted); transition: background .2s;
+}
+#walletBtn.connected .dot { background: var(--green); }
+
+/* ═══════════════════════════════════════════
+   TABS
+═══════════════════════════════════════════ */
+.tabs {
+  display: flex; gap: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0 2rem;
+  background: var(--surface);
+}
+.tab-btn {
+  padding: .85rem 1.4rem;
+  font-family: var(--font-head); font-size: .85rem; font-weight: 700;
+  color: var(--muted);
+  background: none; border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer; transition: all .2s;
+  letter-spacing: .04em; text-transform: uppercase;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ═══════════════════════════════════════════
+   MAIN LAYOUT
+═══════════════════════════════════════════ */
+main { position: relative; z-index: 1; max-width: 900px; margin: 0 auto; padding: 2rem 1.5rem 6rem; }
+
+.panel { display: none; }
+.panel.active { display: block; }
+
+/* ═══════════════════════════════════════════
+   CARDS
+═══════════════════════════════════════════ */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.section-title {
+  font-size: 1.5rem; font-weight: 800; letter-spacing: -.03em;
+  margin-bottom: 1.5rem;
+}
+.section-title .accent { color: var(--accent); }
+
+/* ═══════════════════════════════════════════
+   FORM
+═══════════════════════════════════════════ */
+.form-group { margin-bottom: 1.2rem; }
+label {
+  display: block;
+  font-size: .72rem; font-weight: 700; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--muted);
+  margin-bottom: .5rem;
+}
+input[type="text"], input[type="number"], textarea {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--font-head); font-size: .95rem;
+  padding: .7rem 1rem;
+  outline: none; transition: border-color .2s;
+}
+input:focus, textarea:focus { border-color: var(--accent); }
+textarea { resize: vertical; min-height: 72px; }
+
+.options-list { display: flex; flex-direction: column; gap: .6rem; margin-bottom: .6rem; }
+.option-row { display: flex; gap: .5rem; align-items: center; }
+.option-row input { flex: 1; }
+.remove-option {
+  width: 32px; height: 32px; flex-shrink: 0;
+  background: none; border: 1px solid var(--border);
+  border-radius: 6px; color: var(--muted);
+  cursor: pointer; font-size: 1rem; transition: all .2s;
+}
+.remove-option:hover { border-color: var(--red); color: var(--red); }
+
+/* ═══════════════════════════════════════════
+   BUTTONS
+═══════════════════════════════════════════ */
+.btn {
+  display: inline-flex; align-items: center; gap: .5rem;
+  padding: .65rem 1.4rem;
+  border-radius: 8px; border: none;
+  font-family: var(--font-head); font-size: .88rem; font-weight: 700;
+  cursor: pointer; transition: all .2s; letter-spacing: .02em;
+}
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+}
+.btn-primary:hover { background: #3d5ce6; transform: translateY(-1px); box-shadow: 0 4px 20px rgba(79,110,247,.35); }
+.btn-ghost {
+  background: none; border: 1px solid var(--border);
+  color: var(--text);
+}
+.btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+.btn-sm { padding: .4rem .9rem; font-size: .78rem; }
+.btn-danger { background: none; border: 1px solid var(--border); color: var(--red); }
+.btn-danger:hover { border-color: var(--red); background: rgba(248,113,113,.08); }
+
+.btn:disabled { opacity: .4; cursor: not-allowed; transform: none !important; }
+
+/* ═══════════════════════════════════════════
+   POLL CARDS (browse)
+═══════════════════════════════════════════ */
+.poll-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1.4rem 1.6rem;
+  margin-bottom: 1rem;
+  transition: border-color .2s;
+}
+.poll-card:hover { border-color: rgba(79,110,247,.4); }
+
+.poll-card-header {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  margin-bottom: .9rem; gap: 1rem;
+}
+.poll-question {
+  font-size: 1.05rem; font-weight: 700; line-height: 1.4;
+  flex: 1;
+}
+.badge {
+  display: inline-flex; align-items: center; gap: .35rem;
+  padding: .25rem .65rem; border-radius: 20px;
+  font-size: .68rem; font-weight: 700; letter-spacing: .07em;
+  text-transform: uppercase; white-space: nowrap; flex-shrink: 0;
+}
+.badge-green  { background: rgba(34,211,160,.12); color: var(--green); border: 1px solid rgba(34,211,160,.25); }
+.badge-red    { background: rgba(248,113,113,.12); color: var(--red);   border: 1px solid rgba(248,113,113,.25); }
+.badge-yellow { background: rgba(251,191,36,.12);  color: var(--yellow);border: 1px solid rgba(251,191,36,.25); }
+.badge-blue   { background: rgba(79,110,247,.12);  color: var(--accent);border: 1px solid rgba(79,110,247,.25); }
+
+.poll-meta {
+  font-size: .75rem; color: var(--muted); font-family: var(--font-mono);
+  margin-bottom: 1rem; display: flex; flex-wrap: wrap; gap: .75rem;
+}
+
+.options-vote { display: flex; flex-direction: column; gap: .55rem; }
+.option-vote-btn {
+  display: flex; align-items: center; gap: .75rem;
+  padding: .65rem 1rem;
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 8px; cursor: pointer; transition: all .2s;
+  text-align: left; font-family: var(--font-head); font-size: .88rem; color: var(--text);
+  width: 100%;
+}
+.option-vote-btn:hover:not(:disabled) { border-color: var(--accent); background: rgba(79,110,247,.07); }
+.option-vote-btn:disabled { cursor: not-allowed; opacity: .6; }
+.option-vote-btn.voted { border-color: var(--green); background: rgba(34,211,160,.07); color: var(--green); }
+.option-idx {
+  width: 22px; height: 22px; flex-shrink: 0;
+  border-radius: 50%; border: 1.5px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  font-size: .68rem; font-family: var(--font-mono); color: var(--muted);
+}
+
+/* ═══════════════════════════════════════════
+   RESULTS
+═══════════════════════════════════════════ */
+.results-bar { margin-bottom: .65rem; }
+.results-bar-label {
+  display: flex; justify-content: space-between;
+  font-size: .82rem; margin-bottom: .3rem;
+}
+.results-bar-track {
+  height: 10px; border-radius: 99px;
+  background: var(--bg); border: 1px solid var(--border);
+  overflow: hidden;
+}
+.results-bar-fill {
+  height: 100%; border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  transition: width .6s cubic-bezier(.4,0,.2,1);
+}
+.results-bar-fill.winner { background: linear-gradient(90deg, var(--green), #34d399); }
+
+.chart-wrap { position: relative; height: 220px; margin-top: 1.2rem; }
+
+/* ═══════════════════════════════════════════
+   HISTORY
+═══════════════════════════════════════════ */
+.history-item {
+  display: flex; align-items: flex-start; gap: 1rem;
+  padding: 1rem 1.2rem;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; margin-bottom: .75rem;
+}
+.history-icon {
+  width: 36px; height: 36px; flex-shrink: 0;
+  border-radius: 50%; background: rgba(79,110,247,.15);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1rem;
+}
+.history-text { flex: 1; }
+.history-q { font-size: .9rem; font-weight: 700; margin-bottom: .25rem; }
+.history-meta { font-size: .72rem; color: var(--muted); font-family: var(--font-mono); }
+
+/* ═══════════════════════════════════════════
+   STATUS / TOAST
+═══════════════════════════════════════════ */
+#toast {
+  position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%) translateY(120px);
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: .8rem 1.5rem;
+  font-size: .88rem; font-family: var(--font-mono);
+  z-index: 999; transition: transform .35s cubic-bezier(.4,0,.2,1);
+  max-width: 420px; text-align: center;
+}
+#toast.show { transform: translateX(-50%) translateY(0); }
+#toast.success { border-color: var(--green); color: var(--green); }
+#toast.error   { border-color: var(--red);   color: var(--red); }
+#toast.info    { border-color: var(--accent); color: var(--accent); }
+
+.spinner {
+  display: inline-block; width: 16px; height: 16px;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin .7s linear infinite; vertical-align: middle;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* empty state */
+.empty {
+  text-align: center; padding: 3rem 1rem;
+  color: var(--muted); font-size: .9rem;
+}
+.empty .big { font-size: 2.5rem; margin-bottom: .75rem; }
+
+/* contract address bar */
+.contract-bar {
+  display: flex; align-items: center; gap: .75rem;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: .55rem 1rem;
+  font-family: var(--font-mono); font-size: .72rem; color: var(--muted);
+  margin-bottom: 1.5rem; flex-wrap: wrap;
+}
+.contract-bar span { color: var(--accent); word-break: break-all; }
+
+/* divider */
+.divider { height: 1px; background: var(--border); margin: 1.5rem 0; }
+
+/* ═══════════════════════════════════════════
+   HERO (browse top)
+═══════════════════════════════════════════ */
+.hero {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 1.75rem; flex-wrap: wrap; gap: 1rem;
+}
+.stats { display: flex; gap: 1rem; flex-wrap: wrap; }
+.stat-box {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: .65rem 1.1rem;
+  text-align: center;
+}
+.stat-num { font-size: 1.5rem; font-weight: 800; color: var(--accent); line-height: 1; }
+.stat-lbl { font-size: .65rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-top: .2rem; }
+
+/* responsive */
+@media (max-width: 600px) {
+  nav { padding: 0 1rem; }
+  .tabs { padding: 0 1rem; }
+  main { padding: 1.25rem 1rem 5rem; }
+  .card { padding: 1.25rem; }
+}
+</style>
+</head>
+<body>
+
+<!-- ──────────── NAV ──────────── -->
+<nav>
+  <div class="nav-logo">Chain<span>Poll</span></div>
+  <div class="nav-right">
+    <button id="walletBtn" onclick="connectWallet()">
+      <span class="dot"></span>
+      <span id="walletLabel">Connect Wallet</span>
+    </button>
+  </div>
+</nav>
+
+<!-- ──────────── TABS ──────────── -->
+<div class="tabs">
+  <button class="tab-btn active" onclick="switchTab('browse')">🗳️ Browse & Vote</button>
+  <button class="tab-btn" onclick="switchTab('create')">➕ Create Poll</button>
+  <button class="tab-btn" onclick="switchTab('history')">📜 My History</button>
+</div>
+
+<!-- ──────────── MAIN ──────────── -->
+<main>
+
+  <!-- CONTRACT ADDRESS BAR -->
+  <div class="contract-bar">
+    📄 Contract:
+    <span id="contractAddressDisplay">Not set — paste your deployed address below</span>
+  </div>
+
+  <!-- ════════ BROWSE & VOTE PANEL ════════ -->
+  <div id="panel-browse" class="panel active">
+    <div class="hero">
+      <div class="section-title">Live <span class="accent">Polls</span></div>
+      <div class="stats">
+        <div class="stat-box"><div class="stat-num" id="totalPollsNum">–</div><div class="stat-lbl">Total Polls</div></div>
+      </div>
+    </div>
+    <button class="btn btn-ghost btn-sm" style="margin-bottom:1.25rem" onclick="loadPolls()">↻ Refresh</button>
+    <div id="pollsList"><div class="empty"><div class="big">🔗</div>Connect your wallet to load polls.</div></div>
+  </div>
+
+  <!-- ════════ CREATE POLL PANEL ════════ -->
+  <div id="panel-create" class="panel">
+    <div class="section-title">Create a <span class="accent">Poll</span></div>
+
+    <div class="card">
+      <!-- CONTRACT ADDRESS INPUT -->
+      <div class="form-group">
+        <label>Contract Address (paste after deploying)</label>
+        <input type="text" id="contractAddrInput" placeholder="0x..." oninput="updateContractAddress(this.value)" />
+      </div>
+      <div class="divider"></div>
+
+      <div class="form-group">
+        <label>Poll Question</label>
+        <textarea id="pollQuestion" placeholder="e.g. Which programming language is best for smart contracts?"></textarea>
+      </div>
+
+      <div class="form-group">
+        <label>Answer Options (min 2, max 10)</label>
+        <div class="options-list" id="optionsList">
+          <div class="option-row"><input type="text" placeholder="Option 1" /><button class="remove-option" onclick="removeOption(this)">✕</button></div>
+          <div class="option-row"><input type="text" placeholder="Option 2" /><button class="remove-option" onclick="removeOption(this)">✕</button></div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="addOption()">+ Add Option</button>
+      </div>
+
+      <div class="form-group">
+        <label>Duration</label>
+        <div style="display:flex; gap:.75rem; flex-wrap:wrap;">
+          <div style="flex:1; min-width:120px;">
+            <input type="number" id="durationVal" value="1" min="1" placeholder="Amount" />
+          </div>
+          <div style="flex:1; min-width:120px;">
+            <select id="durationUnit" style="width:100%; background:var(--bg); border:1px solid var(--border); border-radius:8px; color:var(--text); font-family:var(--font-head); font-size:.95rem; padding:.7rem 1rem; outline:none;">
+              <option value="60">Minutes</option>
+              <option value="3600" selected>Hours</option>
+              <option value="86400">Days</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="createBtn" onclick="createPoll()" style="width:100%; justify-content:center; margin-top:.5rem;">
+        🚀 Deploy Poll to Blockchain
+      </button>
+    </div>
+  </div>
+
+  <!-- ════════ HISTORY PANEL ════════ -->
+  <div id="panel-history" class="panel">
+    <div class="section-title">My <span class="accent">Voting History</span></div>
+    <div id="historyList"><div class="empty"><div class="big">📜</div>Connect your wallet to see your history.</div></div>
+  </div>
+
+</main>
+
+<!-- ──────────── TOAST ──────────── -->
+<div id="toast"></div>
+
+<!-- ──────────── SCRIPT ──────────── -->
+<script>
+// ══════════════════════════════════════════
+//  CONFIGURATION — paste your contract
+//  address and ABI here after deploying
+// ══════════════════════════════════════════
+let CONTRACT_ADDRESS = "";  // e.g. "0xABC123..."
+
+// Full ABI — copy from Remix "ABI" button after compiling
+const CONTRACT_ABI = [
+  "function createPoll(string question, string[] options, uint256 durationSeconds) returns (uint256)",
+  "function vote(uint256 pollId, uint256 optionIndex)",
+  "function getResults(uint256 pollId) view returns (string question, string[] options, uint256[] voteCounts, uint256 deadline, bool active, address creator)",
+  "function getVoterInfo(uint256 pollId, address voter) view returns (bool hasVoted, uint256 choice)",
+  "function closePoll(uint256 pollId)",
+  "function getTotalPolls() view returns (uint256)",
+  "event PollCreated(uint256 indexed pollId, address indexed creator, string question, uint256 deadline)",
+  "event VoteCast(uint256 indexed pollId, address indexed voter, uint256 optionIndex)",
+  "event PollClosed(uint256 indexed pollId, address indexed creator)"
+];
+
+// ══════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════
+let provider, signer, contract, userAddress;
+let chartInstances = {};
+
+// ══════════════════════════════════════════
+//  WALLET
+// ══════════════════════════════════════════
+async function connectWallet() {
+  if (!window.ethereum) { showToast("MetaMask not found. Install it at metamask.io", "error"); return; }
+  try {
+    provider = new ethers.providers.Web3Provider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    signer   = provider.getSigner();
+    userAddress = await signer.getAddress();
+
+    const btn = document.getElementById("walletBtn");
+    btn.classList.add("connected");
+    document.getElementById("walletLabel").textContent = userAddress.slice(0,6) + "…" + userAddress.slice(-4);
+
+    if (CONTRACT_ADDRESS) initContract();
+    showToast("Wallet connected!", "success");
+    loadPolls();
+    loadHistory();
+  } catch(e) { showToast("Connection rejected.", "error"); }
+}
+
+function initContract() {
+  contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer || provider);
+  document.getElementById("contractAddressDisplay").textContent = CONTRACT_ADDRESS;
+
+  // Subscribe to real-time VoteCast events
+  contract.on("VoteCast", (pollId) => {
+    refreshSinglePoll(pollId.toNumber());
+  });
+  contract.on("PollCreated", () => loadPolls());
+}
+
+function updateContractAddress(val) {
+  val = val.trim();
+  if (!ethers.utils.isAddress(val)) return;
+  CONTRACT_ADDRESS = val;
+  document.getElementById("contractAddressDisplay").textContent = val;
+  if (provider) initContract();
+}
+
+// ══════════════════════════════════════════
+//  TABS
+// ══════════════════════════════════════════
+function switchTab(name) {
+  document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  document.getElementById("panel-" + name).classList.add("active");
+  event.currentTarget.classList.add("active");
+  if (name === "history") loadHistory();
+}
+
+// ══════════════════════════════════════════
+//  LOAD POLLS
+// ══════════════════════════════════════════
+async function loadPolls() {
+  if (!contract) { return; }
+  const list = document.getElementById("pollsList");
+  list.innerHTML = `<div class="empty"><span class="spinner"></span> Loading polls…</div>`;
+  try {
+    const total = (await contract.getTotalPolls()).toNumber();
+    document.getElementById("totalPollsNum").textContent = total;
+    if (total === 0) { list.innerHTML = `<div class="empty"><div class="big">📭</div>No polls yet. Create the first one!</div>`; return; }
+
+    list.innerHTML = "";
+    for (let i = total - 1; i >= 0; i--) {
+      const card = await buildPollCard(i);
+      list.appendChild(card);
+    }
+  } catch(e) { list.innerHTML = `<div class="empty" style="color:var(--red)">⚠️ Could not load polls. Check contract address.</div>`; }
+}
+
+async function refreshSinglePoll(pollId) {
+  const existing = document.getElementById("poll-card-" + pollId);
+  if (!existing) return;
+  const fresh = await buildPollCard(pollId);
+  existing.replaceWith(fresh);
+}
+
+async function buildPollCard(pollId) {
+  const res = await contract.getResults(pollId);
+  const { question, options, voteCounts, deadline, active, creator } = res;
+  const deadlineTs = deadline.toNumber() * 1000;
+  const now = Date.now();
+  const isOpen = active && now < deadlineTs;
+  const totalVotes = voteCounts.reduce((a, b) => a.add(b), ethers.BigNumber.from(0)).toNumber();
+
+  let hasVoted = false, myChoice = 0;
+  if (userAddress) {
+    const vi = await contract.getVoterInfo(pollId, userAddress);
+    hasVoted = vi.hasVoted;
+    myChoice = vi.choice.toNumber();
+  }
+
+  // find winner
+  let maxVotes = 0, winnerIdx = 0;
+  voteCounts.forEach((v, i) => { if (v.toNumber() > maxVotes) { maxVotes = v.toNumber(); winnerIdx = i; }});
+
+  const card = document.createElement("div");
+  card.className = "poll-card";
+  card.id = "poll-card-" + pollId;
+
+  const timeLeft = isOpen ? formatTimeLeft(deadlineTs - now) : "Ended";
+  const statusBadge = isOpen
+    ? `<span class="badge badge-green">● Live</span>`
+    : `<span class="badge badge-red">● Ended</span>`;
+  const isCreator = userAddress && userAddress.toLowerCase() === creator.toLowerCase();
+
+  let optionsHTML = "";
+  options.forEach((opt, i) => {
+    const cnt = voteCounts[i].toNumber();
+    const pct = totalVotes > 0 ? Math.round(cnt / totalVotes * 100) : 0;
+    const isWinner = !isOpen && i === winnerIdx && totalVotes > 0;
+    const isMyVote = hasVoted && myChoice === i;
+
+    if (hasVoted || !isOpen) {
+      // show results bar
+      optionsHTML += `
+        <div class="results-bar">
+          <div class="results-bar-label">
+            <span>${escHtml(opt)} ${isMyVote ? "✓" : ""} ${isWinner ? "🏆" : ""}</span>
+            <span style="font-family:var(--font-mono); font-size:.75rem;">${cnt} vote${cnt !== 1 ? "s" : ""} (${pct}%)</span>
+          </div>
+          <div class="results-bar-track">
+            <div class="results-bar-fill ${isWinner ? "winner" : ""}" style="width:${pct}%"></div>
+          </div>
+        </div>`;
+    } else {
+      const cls = isMyVote ? "voted" : "";
+      optionsHTML += `
+        <button class="option-vote-btn ${cls}" onclick="castVote(${pollId}, ${i})" ${!isOpen || hasVoted ? "disabled" : ""}>
+          <span class="option-idx">${i + 1}</span>
+          ${escHtml(opt)}
+        </button>`;
+    }
+  });
+
+  card.innerHTML = `
+    <div class="poll-card-header">
+      <div class="poll-question">${escHtml(question)}</div>
+      ${statusBadge}
+    </div>
+    <div class="poll-meta">
+      <span>ID #${pollId}</span>
+      <span>⏱ ${timeLeft}</span>
+      <span>🗳 ${totalVotes} vote${totalVotes !== 1 ? "s" : ""}</span>
+      <span>👤 ${creator.slice(0,6)}…${creator.slice(-4)}</span>
+    </div>
+    <div class="options-vote">${optionsHTML}</div>
+    ${isCreator && isOpen ? `<div style="margin-top:.9rem;"><button class="btn btn-danger btn-sm" onclick="closePollUI(${pollId})">Close Poll Early</button></div>` : ""}
+  `;
+  return card;
+}
+
+// ══════════════════════════════════════════
+//  CAST VOTE
+// ══════════════════════════════════════════
+async function castVote(pollId, optionIndex) {
+  if (!contract) { showToast("Contract not connected.", "error"); return; }
+  if (!userAddress) { showToast("Connect your wallet first.", "error"); return; }
+  try {
+    showToast("Sending vote transaction… ⏳", "info");
+    const tx = await contract.vote(pollId, optionIndex);
+    await tx.wait();
+    showToast("Vote confirmed on-chain! ✅", "success");
+    await refreshSinglePoll(pollId);
+    loadHistory();
+  } catch(e) {
+    const msg = e?.reason || e?.message || "Transaction failed.";
+    showToast("❌ " + msg.slice(0, 80), "error");
+  }
+}
+
+// ══════════════════════════════════════════
+//  CREATE POLL
+// ══════════════════════════════════════════
+async function createPoll() {
+  if (!contract) { showToast("Paste your contract address above first.", "error"); return; }
+  if (!userAddress) { showToast("Connect your wallet first.", "error"); return; }
+
+  const question = document.getElementById("pollQuestion").value.trim();
+  const optionInputs = document.querySelectorAll("#optionsList .option-row input");
+  const options = Array.from(optionInputs).map(i => i.value.trim()).filter(Boolean);
+  const durationVal  = parseInt(document.getElementById("durationVal").value);
+  const durationUnit = parseInt(document.getElementById("durationUnit").value);
+  const durationSecs = durationVal * durationUnit;
+
+  if (!question)         { showToast("Enter a question.", "error"); return; }
+  if (options.length < 2){ showToast("Add at least 2 options.", "error"); return; }
+  if (durationSecs <= 0) { showToast("Set a valid duration.", "error"); return; }
+
+  const btn = document.getElementById("createBtn");
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spinner"></span> Creating…`;
+  try {
+    const tx = await contract.createPoll(question, options, durationSecs);
+    showToast("Transaction sent, waiting for confirmation… ⏳", "info");
+    const receipt = await tx.wait();
+    showToast("Poll created on-chain! 🎉", "success");
+    // clear form
+    document.getElementById("pollQuestion").value = "";
+    optionInputs.forEach((inp, i) => { inp.value = i < 2 ? "" : inp.remove() || ""; });
+    // switch to browse
+    setTimeout(() => { document.querySelector(".tab-btn").click(); loadPolls(); }, 800);
+  } catch(e) {
+    const msg = e?.reason || e?.message || "Transaction failed.";
+    showToast("❌ " + msg.slice(0, 80), "error");
+  }
+  btn.disabled = false;
+  btn.innerHTML = "🚀 Deploy Poll to Blockchain";
+}
+
+// ══════════════════════════════════════════
+//  CLOSE POLL
+// ══════════════════════════════════════════
+async function closePollUI(pollId) {
+  if (!contract) return;
+  try {
+    const tx = await contract.closePoll(pollId);
+    showToast("Closing poll…", "info");
+    await tx.wait();
+    showToast("Poll closed.", "success");
+    refreshSinglePoll(pollId);
+  } catch(e) {
+    showToast("❌ " + (e?.reason || e?.message || "Failed").slice(0, 80), "error");
+  }
+}
+
+// ══════════════════════════════════════════
+//  HISTORY
+// ══════════════════════════════════════════
+async function loadHistory() {
+  const list = document.getElementById("historyList");
+  if (!contract || !userAddress) { list.innerHTML = `<div class="empty"><div class="big">🔗</div>Connect your wallet first.</div>`; return; }
+  list.innerHTML = `<div class="empty"><span class="spinner"></span> Loading…</div>`;
+  try {
+    const filter = contract.filters.VoteCast(null, userAddress);
+    const events = await contract.queryFilter(filter);
+    if (!events.length) { list.innerHTML = `<div class="empty"><div class="big">🗳️</div>You haven't voted on any polls yet.</div>`; return; }
+    list.innerHTML = "";
+    for (const ev of [...events].reverse()) {
+      const pollId = ev.args.pollId.toNumber();
+      const optIdx = ev.args.optionIndex.toNumber();
+      const res = await contract.getResults(pollId);
+      const chosenOpt = res.options[optIdx] || "Unknown option";
+      const item = document.createElement("div");
+      item.className = "history-item";
+      item.innerHTML = `
+        <div class="history-icon">✅</div>
+        <div class="history-text">
+          <div class="history-q">${escHtml(res.question)}</div>
+          <div class="history-meta">Poll #${pollId} · Voted: <strong style="color:var(--green)">${escHtml(chosenOpt)}</strong> · Block ${ev.blockNumber}</div>
+        </div>`;
+      list.appendChild(item);
+    }
+  } catch(e) { list.innerHTML = `<div class="empty" style="color:var(--red)">⚠️ Could not load history.</div>`; }
+}
+
+// ══════════════════════════════════════════
+//  OPTIONS MANAGEMENT
+// ══════════════════════════════════════════
+function addOption() {
+  const list = document.getElementById("optionsList");
+  const count = list.querySelectorAll(".option-row").length;
+  if (count >= 10) { showToast("Maximum 10 options.", "error"); return; }
+  const row = document.createElement("div");
+  row.className = "option-row";
+  row.innerHTML = `<input type="text" placeholder="Option ${count + 1}" /><button class="remove-option" onclick="removeOption(this)">✕</button>`;
+  list.appendChild(row);
+}
+function removeOption(btn) {
+  const rows = document.querySelectorAll("#optionsList .option-row");
+  if (rows.length <= 2) { showToast("Need at least 2 options.", "error"); return; }
+  btn.closest(".option-row").remove();
+}
+
+// ══════════════════════════════════════════
+//  HELPERS
+// ══════════════════════════════════════════
+function formatTimeLeft(ms) {
+  if (ms <= 0) return "Ended";
+  const s = Math.floor(ms / 1000);
+  if (s < 60)   return s + "s left";
+  if (s < 3600) return Math.floor(s/60) + "m left";
+  if (s < 86400) return Math.floor(s/3600) + "h left";
+  return Math.floor(s/86400) + "d left";
+}
+function escHtml(str) {
+  return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+let toastTimer;
+function showToast(msg, type = "info") {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.className = "show " + type;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.className = "", 3500);
+}
+
+// Auto-connect if already authorized
+window.addEventListener("load", async () => {
+  if (window.ethereum) {
+    const accounts = await window.ethereum.request({ method: "eth_accounts" });
+    if (accounts.length) connectWallet();
+  }
+});
+</script>
+</body>
+</html>

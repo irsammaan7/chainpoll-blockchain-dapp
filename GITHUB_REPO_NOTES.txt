@@ -1,0 +1,3 @@
+﻿Suggested GitHub description:
+ChainPoll: Solidity polling contract with ethers.js web UI.
+
