@@ -8,3 +8,7 @@ Thumbs.db
 # Local env
 .env
 .env.*
+
+# Media / large binaries
+*.mp4
+*.mov
